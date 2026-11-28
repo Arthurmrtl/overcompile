@@ -29,7 +29,7 @@ export const DISTRO = {
 };
 
 /* ---------------- Flavors ---------------- */
-export type FlavorId = "rolling" | "stable" | "source" | "desktop";
+export type FlavorId = "rolling" | "stable" | "source" | "desktop" | "nixos";
 export interface Flavor {
   id: FlavorId;
   tag: string;
@@ -41,19 +41,22 @@ export interface Flavor {
   eventGap: number;      // time between build events ×
   offlineEff: number;    // offline efficiency + (points)
   offlineHours: number;  // offline duration ×
+  genKeep: number;       // share of the run's generations a release keeps for the next run (NixOS, v0.6.26)
 }
 export const FLAVORS: Flavor[] = [
   // Rolling (Arch): releases come much faster, each pays a bit less
-  { id: "rolling", tag: "arch", growthDelta: -0.1, stars: 1, contributors: 1, genPow: 1, eventGap: 1, offlineEff: 0, offlineHours: 1 },
+  { id: "rolling", tag: "arch", growthDelta: -0.1, stars: 1, contributors: 1, genPow: 1, eventGap: 1, offlineEff: 0, offlineHours: 1, genKeep: 0 },
   // Stable (Debian): slow releases, but big ones, and forks pay more
-  { id: "stable", tag: "debian", growthDelta: 0.1, stars: 1.5, contributors: 1.2, genPow: 1, eventGap: 1, offlineEff: 0, offlineHours: 1 },
+  { id: "stable", tag: "debian", growthDelta: 0.1, stars: 1.5, contributors: 1.2, genPow: 1, eventGap: 1, offlineEff: 0, offlineHours: 1, genKeep: 0 },
   // Source (Gentoo): for active play: stronger generations, twice as many build events
-  { id: "source", tag: "gentoo", growthDelta: 0, stars: 1, contributors: 1, genPow: 1.25, eventGap: 0.6, offlineEff: 0, offlineHours: 1 },
+  { id: "source", tag: "gentoo", growthDelta: 0, stars: 1, contributors: 1, genPow: 1.25, eventGap: 0.6, offlineEff: 0, offlineHours: 1, genKeep: 0 },
   // Desktop (Ubuntu): for idle play: much better offline progress
-  { id: "desktop", tag: "ubuntu", growthDelta: 0, stars: 1, contributors: 1, genPow: 1, eventGap: 1, offlineEff: 0.5, offlineHours: 2 },
+  { id: "desktop", tag: "ubuntu", growthDelta: 0, stars: 1, contributors: 1, genPow: 1, eventGap: 1, offlineEff: 0.5, offlineHours: 2, genKeep: 0 },
+  // NixOS (Market 70 %, v0.6.26): reproducible builds: a release keeps half of the run's generations
+  { id: "nixos", tag: "nixos", growthDelta: 0, stars: 1, contributors: 1, genPow: 1, eventGap: 1, offlineEff: 0, offlineHours: 1, genKeep: 0.5 },
 ];
 export const FLAVOR_BY_ID = Object.fromEntries(FLAVORS.map(f => [f.id, f])) as Record<FlavorId, Flavor>;
-const NO_FLAVOR: Flavor = { id: "rolling", tag: "", growthDelta: 0, stars: 1, contributors: 1, genPow: 1, eventGap: 1, offlineEff: 0, offlineHours: 1 };
+const NO_FLAVOR: Flavor = { id: "rolling", tag: "", growthDelta: 0, stars: 1, contributors: 1, genPow: 1, eventGap: 1, offlineEff: 0, offlineHours: 1, genKeep: 0 };
 /**
  * The rules of the current cycle. v0.6.23, Dual boot: with a second base, both apply in full
  * (threshold growth and offline points add up, the multipliers multiply; Rolling + Stable cancel out on the threshold).
@@ -71,6 +74,7 @@ export function flavorOf(s: GameState): Flavor {
     eventGap: a.eventGap * b.eventGap,
     offlineEff: a.offlineEff + b.offlineEff,
     offlineHours: a.offlineHours * b.offlineHours,
+    genKeep: a.genKeep + b.genKeep,
   };
 }
 /** The bases of the current cycle (0, 1 or 2). */
@@ -82,6 +86,7 @@ export const FLAVOR_DONE = {
   stable: 0.1,    // stars +10 %
   source: 0.9,    // generations need ×0.9 levels
   desktop: 0.25,  // offline efficiency +25 points
+  nixos: 1,       // every run starts with 1 generation of CPU, RAM and Disk
 };
 export const flavorDone = (s: GameState, id: FlavorId) => s.flavorsDone.includes(id);
 
