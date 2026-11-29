@@ -41,7 +41,7 @@ import {
 } from "./core/fork";
 import { EVENT_BY_ID, EVENT_WINDOW, PAGER_WINDOW, RC_STARS_PCT } from "./core/events";
 
-const GAME_VERSION = "0.6.26";
+const GAME_VERSION = "0.6.27";
 initErrorLog(GAME_VERSION);
 
 /* ================= Boot ================= */
@@ -366,6 +366,7 @@ function buildLayout() {
         <div class="mk-bonus small" data-r="mkBonus"></div>
         <div class="fu-list mk-mods" data-r="mkLoaded"></div>
         <h3 data-r="mkInvH"></h3>
+        <p class="muted small">${t("mk.inv.desc")}</p>
         <div class="mk-tools">
           <button class="btn small" data-r="mkBest">${t("mk.best")}</button>
           <label class="switch small"><input type="checkbox" data-r="mkAutoRec"><span>${t("mk.autorecycle")}</span></label>
@@ -1446,6 +1447,21 @@ function effectText(k: EffectKey, v: number): string {
   return t(`mk.fx.${k}`, { v: k === "offline" ? `+${Math.round(v * 100)}` : `+${(v * 100).toFixed(1)} %` });
 }
 
+/**
+ * What to do with an inventory module (v0.6.27, a tester: "should I throw away the grey ones?
+ * why keep the others if I have an epic?"): load it (free slot or better than a loaded one),
+ * fuse it into a loaded module (same first effect), or recycle it.
+ */
+function moduleAdvice(s: GameState, m: KModule): { cls: string; text: string; replace?: number } {
+  const loaded = loadedModules(s);
+  if (loaded.length < moduleSlots(s)) return { cls: "load", text: t("mk.tip.load") };
+  const worst = [...loaded].sort((a, b) => moduleScore(a) - moduleScore(b))[0];
+  if (worst && moduleScore(m) > moduleScore(worst)) return { cls: "load", text: t("mk.tip.better", { n: worst.uid }), replace: worst.uid };
+  const into = loaded.find(l => canFuse(s, l, m));
+  if (into) return { cls: "fuse", text: t("mk.tip.fuse", { n: into.uid }) };
+  return { cls: "rec", text: t("mk.tip.recycle") };
+}
+
 function moduleCard(s: GameState, m: KModule, loaded: boolean): HTMLElement {
   const btns: HTMLElement[] = [];
   const btn = (label: string, line: string, disabled = false, title = "") => {
@@ -1454,8 +1470,14 @@ function moduleCard(s: GameState, m: KModule, loaded: boolean): HTMLElement {
     b.addEventListener("click", () => cmd.run(line, true));
     btns.push(b);
   };
+  const advice = loaded ? null : moduleAdvice(s, m);
   if (loaded) btn(t("mk.unload"), `rmmod ${m.uid}`);
-  else {
+  else if (advice?.replace !== undefined) {
+    // slots full but this one is better: swap it with the weakest loaded module in one click
+    const b = h("button", { class: "btn small" }, t("mk.replace", { n: advice.replace }));
+    b.addEventListener("click", () => { cmd.run(`rmmod ${advice.replace}`, true); cmd.run(`modprobe ${m.uid}`, true); });
+    btns.push(b);
+  } else {
     const full = s.market.loaded.length >= moduleSlots(s);
     btn(t("mk.load"), `modprobe ${m.uid}`, full, full ? t("mk.full") : "");
   }
@@ -1488,6 +1510,7 @@ function moduleCard(s: GameState, m: KModule, loaded: boolean): HTMLElement {
       h("span", { class: "mod-tags" }, h("span", { class: "mod-rar" }, `[${t(`mk.r.${RARITIES[m.rarity]}`)}]`),
         m.level > 1 ? h("span", { class: "mod-lvl" }, ` L${m.level}`) : "", h("span", { class: "muted" }, ` #${m.uid}`))),
     h("div", { class: "mod-fx small" }, m.effects.map(e => effectText(e.k, e.v * levelMult(m))).join(" · ")),
+    ...(advice ? [h("div", { class: `mod-tip small ${advice.cls}` }, advice.text)] : []),
     h("div", { class: "mod-btns" }, ...btns));
 }
 
