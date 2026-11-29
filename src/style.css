@@ -744,3 +744,7 @@ html.resizing, html.resizing * { cursor: col-resize !important; user-select: non
 /* v0.6.27: what to do with an inventory module (neutral text, green when it helps) */
 .mod-tip { margin: 2px 0 4px; color: var(--dim); }
 .mod-tip.load, .mod-tip.fuse { color: var(--green); }
+
+/* v0.6.28: installs calculation, neutral (no orange frame) */
+[data-r=mkCalc] .fc-row.total .fc-v { color: var(--orange); }
+[data-r=mkCalc] .fc-row.dim span:first-child { color: var(--dim); }

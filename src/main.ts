@@ -17,7 +17,7 @@ import { UPGRADES, level, offlineCapHours, offlineEff, upgradeMaxed, upgradePric
 import { GEN_KEYS, type GameState, type GenKey, HW_KEYS, PERK_KEYS, type HwKey, exportSave, importSave } from "./core/state";
 import {
   type EffectKey, type KModule, type MilestoneId, EFFECT_KEYS, MARKET, MILESTONES, MILESTONE_BY_ID, MODULE_NAMES, RARITIES, RARITY_CHANCE, canFuse, cratePrice, levelMult, loadedModules, recompileCost,
-  marketShare, moduleBonus, moduleScore, moduleSlots, nextMilestone, reached, recycleValue, sliceCost,
+  installsFor, marketShare, moduleBonus, moduleScore, moduleSlots, nextMilestone, reached, recycleValue, sliceCost,
   flavorAvailable,
 } from "./core/market";
 import { TALENTS, TALENT_BY_ID } from "./core/talents";
@@ -41,7 +41,7 @@ import {
 } from "./core/fork";
 import { EVENT_BY_ID, EVENT_WINDOW, PAGER_WINDOW, RC_STARS_PCT } from "./core/events";
 
-const GAME_VERSION = "0.6.27";
+const GAME_VERSION = "0.6.28";
 initErrorLog(GAME_VERSION);
 
 /* ================= Boot ================= */
@@ -352,6 +352,7 @@ function buildLayout() {
           <div class="mk-bar"><div class="mk-fill" data-r="mkFill"></div><div class="mk-ticks" data-r="mkTicks"></div></div>
           <div class="small" data-r="mkSlice"></div>
           <div class="small mk-next" data-r="mkNext"></div>
+          <div class="fork-calc" data-r="mkCalc"></div>
           <button class="btn small" data-r="mkEnd" hidden>${t("end.again")}</button>
         </div>
         <div class="mk-crates" data-r="mkCrates">
@@ -366,7 +367,7 @@ function buildLayout() {
         <div class="mk-bonus small" data-r="mkBonus"></div>
         <div class="fu-list mk-mods" data-r="mkLoaded"></div>
         <h3 data-r="mkInvH"></h3>
-        <p class="muted small">${t("mk.inv.desc")}</p>
+        <p class="muted small" data-r="mkInvDesc"></p>
         <div class="mk-tools">
           <button class="btn small" data-r="mkBest">${t("mk.best")}</button>
           <label class="switch small"><input type="checkbox" data-r="mkAutoRec"><span>${t("mk.autorecycle")}</span></label>
@@ -1448,18 +1449,18 @@ function effectText(k: EffectKey, v: number): string {
 }
 
 /**
- * What to do with an inventory module (v0.6.27, a tester: "should I throw away the grey ones?
- * why keep the others if I have an epic?"): load it (free slot or better than a loaded one),
- * fuse it into a loaded module (same first effect), or recycle it.
+ * What to do with an inventory module (v0.6.27, a tester: "should I throw away the grey ones?").
+ * v0.6.28 (Arthur): no "better than #n / Replace" advice; only load (free slot), fuse, or recycle
+ * when it is no better than any loaded module. Nothing when it is better: "Load the best" handles it.
  */
-function moduleAdvice(s: GameState, m: KModule): { cls: string; text: string; replace?: number } {
+function moduleAdvice(s: GameState, m: KModule): { cls: string; text: string } | null {
   const loaded = loadedModules(s);
   if (loaded.length < moduleSlots(s)) return { cls: "load", text: t("mk.tip.load") };
-  const worst = [...loaded].sort((a, b) => moduleScore(a) - moduleScore(b))[0];
-  if (worst && moduleScore(m) > moduleScore(worst)) return { cls: "load", text: t("mk.tip.better", { n: worst.uid }), replace: worst.uid };
-  const into = loaded.find(l => canFuse(s, l, m));
+  // only into a stronger (or equal) module: never melt a legendary into an epic
+  const into = loaded.find(l => canFuse(s, l, m) && moduleScore(m) <= moduleScore(l));
   if (into) return { cls: "fuse", text: t("mk.tip.fuse", { n: into.uid }) };
-  return { cls: "rec", text: t("mk.tip.recycle") };
+  const worst = Math.min(...loaded.map(moduleScore));
+  return moduleScore(m) <= worst ? { cls: "rec", text: t("mk.tip.recycle") } : null;
 }
 
 function moduleCard(s: GameState, m: KModule, loaded: boolean): HTMLElement {
@@ -1472,12 +1473,7 @@ function moduleCard(s: GameState, m: KModule, loaded: boolean): HTMLElement {
   };
   const advice = loaded ? null : moduleAdvice(s, m);
   if (loaded) btn(t("mk.unload"), `rmmod ${m.uid}`);
-  else if (advice?.replace !== undefined) {
-    // slots full but this one is better: swap it with the weakest loaded module in one click
-    const b = h("button", { class: "btn small" }, t("mk.replace", { n: advice.replace }));
-    b.addEventListener("click", () => { cmd.run(`rmmod ${advice.replace}`, true); cmd.run(`modprobe ${m.uid}`, true); });
-    btns.push(b);
-  } else {
+  else {
     const full = s.market.loaded.length >= moduleSlots(s);
     btn(t("mk.load"), `modprobe ${m.uid}`, full, full ? t("mk.full") : "");
   }
@@ -1574,6 +1570,23 @@ function renderMarketTab() {
   const canBuy = s.packages >= price;
   if (buy.disabled === canBuy) { buy.disabled = !canBuy; toggleClass(buy, "off", !canBuy); }
   const sh = marketShare(s);
+  // v0.6.28 (Arthur: "la description du calcul pour connaître combien de % de part de marché"):
+  // how the next distro's installs are counted, then how they turn into market share
+  const pend = packagesOnDistro(s).toNumber();
+  const modX = 1 + moduleBonus(s, "installs");
+  const mrows: [string, string, string?][] = [
+    [t("mk.calc.pkg"), `${fmtInt(pend)} ▣`],
+    ...(modX > 1 ? [[t("mk.calc.mod"), `×${modX.toFixed(2)}`] as [string, string]] : []),
+    ...(reached(s, "press") ? [[t("mk.calc.press"), `×${(1 + MARKET.pressBonus).toFixed(2)}`] as [string, string]] : []),
+    [t("mk.calc.total"), fmtInt(Math.floor(installsFor(s, pend))), "total"],
+    [t("mk.calc.slice", { r: MARKET.sliceRatio.toFixed(2) }), "", "dim"],
+  ];
+  const mcalc = $("[data-r=mkCalc]"), mkey = mrows.map(r => r.join("|")).join("/");
+  if (mcalc.dataset.key !== mkey) {
+    mcalc.dataset.key = mkey;
+    mcalc.replaceChildren(h("div", { class: "fc-title" }, t("mk.calc.title")),
+      ...mrows.map(([l, v, c]) => h("div", { class: "fc-row" + (c ? ` ${c}` : "") }, h("span", {}, l), h("span", { class: "fc-v" }, v))));
+  }
   const endBtn = $("[data-r=mkEnd]");
   if (endBtn.hidden === reached(s, "end")) endBtn.hidden = !reached(s, "end");
   setText($("[data-r=mkBig]"), `${sh.pct.toFixed(2)} %`);
@@ -1624,6 +1637,7 @@ function renderMarketTab() {
   $("[data-r=mkLoaded]").replaceChildren(...(loaded.length ? loaded.map(m => moduleCard(s, m, true)) : [h("p", { class: "muted small" }, t("mk.none"))]));
   const inv = s.market.modules.filter(m => !s.market.loaded.includes(m.uid)).sort((a, b) => moduleScore(b) - moduleScore(a));
   setText($("[data-r=mkInvH]"), t("mk.inv", { n: s.market.modules.length, m: MARKET.inventory }));
+  setText($("[data-r=mkInvDesc]"), t(reached(s, "fuse") ? "mk.inv.desc" : "mk.inv.desc0")); // no word on fusion before 20 %
   $("[data-r=mkInv]").replaceChildren(...(inv.length ? inv.map(m => moduleCard(s, m, false)) : [h("p", { class: "muted small" }, t("mk.inv.empty"))]));
 }
 
