@@ -16,11 +16,11 @@ import {
 } from "./events";
 import { UPGRADES, UPGRADE_BY_ID, optBootLevels, upgradeMaxed, upgradePrice } from "./upgrades";
 import {
-  DISTRO_TALENT_BY_ID, type FlavorId, FLAVOR_BY_ID, activeFlavors, canDistro, flavorOf, forkTalentsKept, hasDistro, packagesOnDistro,
+  DISTRO_TALENT_BY_ID, type FlavorId, FLAVOR_BY_ID, activeFlavors, canDistro, FLAVOR_DONE, flavorDone, flavorOf, forkTalentsKept, hasDistro, packagesOnDistro,
 } from "./distro";
 import {
   type KModule, FLAVOR_ORDER, canFuse, cratePrice, recompileCost, rerollEffects, installsFor, loadedModules, marketOpen, marketReady, marketShare, MILESTONES, moduleScore,
-  moduleSlots, reached, recycleValue, rollModule, MARKET,
+  flavorAvailable, moduleSlots, reached, recycleValue, rollModule, MARKET,
 } from "./market";
 import {
   type BuyAmount, type GameState, type GenKey, type HwKey, type OfflineRecord, type PerkKey, SAVE_KEY, GEN_KEYS, deserialize, newState, serialize,
@@ -580,7 +580,7 @@ export class Engine {
     s.stats.allStars += gain.toNumber();
     s.prBoost = { speed: 1, gains: 1, stars: 1 }; // merged PRs last until the release
     if (s.stats.fastestRelease === null || s.stats.runTime < s.stats.fastestRelease) s.stats.fastestRelease = s.stats.runTime;
-    this.resetRun();
+    this.resetRun({ ...s.gens });
     this.emit({ t: "release", stars: gain, auto });
     this.checkAchievements();
     this.ansibleNow(); // the new stars buy the tree at once, before the matrix starts a challenge
@@ -615,14 +615,15 @@ export class Engine {
     if (this.startChallenge(next.id, true) === "ok") this.matrixRunning = next.id;
   }
 
-  private resetRun() {
+  /** New run. `prevGens`: the generations of the run that just ended (a release), for NixOS. */
+  private resetRun(prevGens?: { cpu: number; ram: number; disk: number }) {
     const s = this.s;
     const jobs = on(s, "monorepo") && !inChallenge(s, "single_core") ? 2 : 1;
     s.credits = new Decimal(0);
     s.runEarned = new Decimal(0);
     const boot = 1 + optBootLevels(s) + (hasFork(s, "f_sponsors") ? SEED_LEVELS : 0);
     s.hw = { cpu: inChallenge(s, "single_core") ? 1 : boot, ram: boot, disk: boot, jobs };
-    s.gens = { cpu: 0, ram: 0, disk: 0 }; // generations are per run
+    s.gens = this.startGens(prevGens); // generations are per run (NixOS keeps some, v0.6.26)
     s.slots = Array.from({ length: jobs }, () => ({ progress: 0, running: false }));
     s.pipeline = false;
     const ci = on(s, "ci_preinstalled");
@@ -633,6 +634,21 @@ export class Engine {
     s.stats.streak = 0;
     if (ci) this.compile();
   }
+
+  /**
+   * Generations a new run starts with (v0.6.26, NixOS, Market 70 %): a release on NixOS keeps half of the run's
+   * generations (rounded down); a finished NixOS cycle starts every run with 1 of each. Never in a challenge.
+   */
+  private startGens(prev?: { cpu: number; ram: number; disk: number }) {
+    const s = this.s;
+    const keep = s.challenge || !prev ? 0 : flavorOf(s).genKeep;
+    const floor = !s.challenge && flavorDone(s, "nixos") ? FLAVOR_DONE.nixos : 0;
+    const g = (k: "cpu" | "ram" | "disk") => Math.max(floor, Math.floor((prev?.[k] ?? 0) * keep));
+    return { cpu: g("cpu"), ram: g("ram"), disk: g("disk") };
+  }
+
+  /** Flavors this save may publish on (NixOS from 70 %); the sim overrides it to test NixOS early. */
+  flavorOk(id: FlavorId) { return flavorAvailable(this.s, id); }
 
   canBuyTalent(id: string): BuyResult {
     const t = TALENT_BY_ID[id];
@@ -814,7 +830,7 @@ export class Engine {
   /** Publishes a distro: everything the Fork layer holds resets, packages are paid, the next cycle runs on `flavor`. */
   distro(flavor: FlavorId, auto = false, flavor2: FlavorId | null = null): number | null {
     const s = this.s;
-    if (!canDistro(s) || !FLAVOR_BY_ID[flavor]) return null;
+    if (!canDistro(s) || !FLAVOR_BY_ID[flavor] || !this.flavorOk(flavor)) return null;
     this.matrixTried.clear();
     const gain = packagesOnDistro(s).toNumber();
     s.packages += gain;
@@ -834,7 +850,7 @@ export class Engine {
     for (const f of activeFlavors(s)) if (!s.flavorsDone.includes(f)) s.flavorsDone.push(f); // finished a cycle in this flavor
     s.flavor = flavor;
     // Dual boot (Market 40 %, v0.6.23): a second, different base for the next cycle
-    s.flavor2 = flavor2 && flavor2 !== flavor && FLAVOR_BY_ID[flavor2] && reached(s, "dualboot") ? flavor2 : null;
+    s.flavor2 = flavor2 && flavor2 !== flavor && FLAVOR_BY_ID[flavor2] && this.flavorOk(flavor2) && reached(s, "dualboot") ? flavor2 : null;
     if (s.stats.fastestDistro === null || s.stats.distroTime < s.stats.fastestDistro) s.stats.fastestDistro = s.stats.distroTime;
     s.stats.distroTime = 0;
     // The Fork layer starts over, minus what the Distro talents keep
@@ -880,7 +896,8 @@ export class Engine {
    *  v0.6.23: once Dual boot is reached, crontab always runs two bases (the next in order is added if there was one). */
   private cronFlavors(): [FlavorId, FlavorId | null] {
     const s = this.s;
-    const next = (f: FlavorId) => FLAVOR_ORDER[(FLAVOR_ORDER.indexOf(f) + 1) % FLAVOR_ORDER.length] as FlavorId;
+    const order = FLAVOR_ORDER.filter(f => this.flavorOk(f)); // NixOS joins the rotation from 70 %
+    const next = (f: FlavorId) => order[(order.indexOf(f) + 1) % order.length] as FlavorId;
     const a = s.flavor ?? "stable";
     let b: FlavorId | null = reached(s, "dualboot") ? (s.flavor2 && s.flavor2 !== a ? s.flavor2 : next(a)) : null;
     if (!s.market.cron.rotate) return [a, b];

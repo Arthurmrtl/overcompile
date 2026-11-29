@@ -19,6 +19,8 @@ import { BAL } from "../src/core/formulas";
 for (const [k, v] of Object.entries(process.env)) if (k.startsWith("BAL_")) (BAL as any)[k.slice(4)] = Number(v);
 for (const [k, v] of Object.entries(process.env)) if (k.startsWith("ADV_")) (ADV as any)[k.slice(4)] = Number(v);
 const e = new Engine();
+// NIXOS_TEST=1: NixOS can be picked without the Market (to balance it against the other flavors, v0.6.26)
+if (process.env.NIXOS_TEST) e.flavorOk = () => true;
 const s = e.s;
 const fmt = (t: number) => `${Math.floor(t / 3600)}h${String(Math.floor((t % 3600) / 60)).padStart(2, "0")}`;
 const H = Number(process.argv[2] ?? 8);

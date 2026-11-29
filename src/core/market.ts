@@ -30,7 +30,7 @@ export const MARKET = {
 
 /* ---------------- Unlock ---------------- */
 /** Flavor order for crontab's rotation. */
-export const FLAVOR_ORDER = ["rolling", "stable", "source", "desktop"] as const;
+export const FLAVOR_ORDER = ["rolling", "stable", "source", "desktop", "nixos"] as const;
 /** The Market opens once the four flavors have each been finished once. */
 export const marketReady = (s: GameState) => s.flavorsDone.length >= 4;
 export const marketOpen = (s: GameState) => s.market.unlocked;
@@ -53,7 +53,7 @@ export function marketShare(s: GameState): { pct: number; slice: number; inSlice
 /* ---------------- Milestones ---------------- */
 export type MilestoneId = "modules" | "crontab" | "slot2" | "fuse" | "slot3" | "dualboot" | "luck" | "slot4" | "nixos" | "slot5" | "press" | "end";
 export interface Milestone { id: MilestoneId; pct: number; ready: boolean }
-/** `ready: false` = announced on the gauge, delivered in a later version (NixOS and the end screen v0.6.26). */
+/** `ready: false` = announced on the gauge, delivered in a later version (all delivered since v0.6.26). */
 export const MILESTONES: Milestone[] = [
   { id: "modules", pct: 0, ready: true },
   { id: "crontab", pct: 5, ready: true },
@@ -63,7 +63,7 @@ export const MILESTONES: Milestone[] = [
   { id: "dualboot", pct: 40, ready: true },
   { id: "luck", pct: 50, ready: true },
   { id: "slot4", pct: 60, ready: true },
-  { id: "nixos", pct: 70, ready: false },
+  { id: "nixos", pct: 70, ready: true },
   { id: "slot5", pct: 80, ready: true },
   { id: "press", pct: 90, ready: true },
   { id: "end", pct: 100, ready: false },
@@ -71,6 +71,8 @@ export const MILESTONES: Milestone[] = [
 export const MILESTONE_BY_ID = Object.fromEntries(MILESTONES.map(m => [m.id, m])) as Record<MilestoneId, Milestone>;
 export const reached = (s: GameState, id: MilestoneId) => marketOpen(s) && marketShare(s).pct >= MILESTONE_BY_ID[id].pct;
 export const nextMilestone = (s: GameState) => MILESTONES.find(m => !reached(s, m.id)) ?? null;
+/** NixOS (5th flavor) only once the Market reaches 70 % (v0.6.26); the four others always. */
+export const flavorAvailable = (s: GameState, id: string) => id !== "nixos" || reached(s, "nixos");
 export const moduleSlots = (s: GameState) =>
   1 + (["slot2", "slot3", "slot4", "slot5"] as MilestoneId[]).filter(id => reached(s, id)).length;
 

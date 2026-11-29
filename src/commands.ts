@@ -17,6 +17,7 @@ import { GEN_KEYS, type GenKey, type HwKey, HW_KEYS, PERK_KEYS, type PerkKey, ex
 import { TALENTS, TALENT_BY_ID } from "./core/talents";
 import {
   type KModule, MARKET, cratePrice, recompileCost, MILESTONES, RARITIES, levelMult, loadedModules, marketShare, moduleSlots, nextMilestone, reached,
+  flavorAvailable,
 } from "./core/market";
 import {
   DISTRO_TALENTS, FLAVORS, type FlavorId, distroRevealed, distroTalentVisibility, forkTreeComplete, hasDistro, nextPackageAt, packagesOnDistro,
@@ -452,7 +453,7 @@ export function createCommands(c: GameCtx) {
         say(["  distro buy <tag>", "c-dim"]);
         return;
       }
-      const findFl = (x?: string) => FLAVORS.find(f => f.id === x || f.tag === x);
+      const findFl = (x?: string) => FLAVORS.find(f => (f.id === x || f.tag === x) && flavorAvailable(s, f.id));
       const flavor = findFl(sub);
       if (flavor) {
         // Dual boot (Market 40 %, v0.6.23): distro <base> <base2> --yes
@@ -473,7 +474,7 @@ export function createCommands(c: GameCtx) {
       if (!forkTreeComplete(s)) return void say("  " + t("ds.need_tree"));
       const n = packagesOnDistro(s).toNumber();
       say("  " + (n >= 1 ? t("ds.status", { n: fmtInt(n) }) : t("ds.need_contrib", { c: fmtInt(nextPackageAt(s)) })));
-      for (const f of FLAVORS) say("  ", [pad(f.id, 9), "c-violet"], pad(`[${f.tag}]`, 10), [t(`fl.${f.id}.desc`), "c-dim"], s.flavorsDone.includes(f.id) ? [" ✓", "c-green"] : "");
+      for (const f of FLAVORS.filter(x => flavorAvailable(s, x.id))) say("  ", [pad(f.id, 9), "c-violet"], pad(`[${f.tag}]`, 10), [t(`fl.${f.id}.desc`), "c-dim"], s.flavorsDone.includes(f.id) ? [" ✓", "c-green"] : "");
       if (n >= 1) say(["  " + (reached(s, "dualboot") ? "distro <base> <base2> --yes" : "distro <rolling|stable|source|desktop> --yes"), "c-green"]);
     },
     market() {
@@ -863,7 +864,7 @@ export function createCommands(c: GameCtx) {
     buy: HW_KEYS, perk: PERK_KEYS as string[], toggle: [...PERK_KEYS, "auto_cpu", "auto_ram", "auto_disk", "auto_jobs", "release_bot"],
     optimize: UPGRADES.map(u => u.id), gen: GEN_KEYS, challenge: [...CHALLENGES.map(c => c.id), "exit"],
     talent: TALENTS.map(x => x.id), lang: ["en", "fr"], notation: ["standard", "scientific"],
-    cargo: ["update"], git: ["merge"], autoscale: ["jobs"], fork: ["tree", "buy", "upgrade", "--yes"], distro: ["tree", "buy", ...FLAVORS.map(f => f.id)], forkbot: ["on", "off"], gh: ["pr"],
+    cargo: ["update"], git: ["merge"], autoscale: ["jobs"], fork: ["tree", "buy", "upgrade", "--yes"], distro: ["tree", "buy", ...FLAVORS.filter(f => f.id !== "nixos").map(f => f.id)], forkbot: ["on", "off"], gh: ["pr"],
   };
   const PUBLIC = ["help", "guide", "status", "compile", "stop", "buy", "shop", "perk", "toggle", "release", "goals", "claim", "tree", "talent", "optimize", "gen", "autoscale", "fork", "distro", "forkbot", "gh", "challenge", "events", "achievements", "stats", "save", "export", "import", "lang", "notation", "settings", "clear", "exit",
     ...new Set(BUILD_EVENTS.map(ev => ev.cmd.split(" ")[0]))];

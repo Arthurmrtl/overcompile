@@ -18,6 +18,7 @@ import { GEN_KEYS, type GameState, type GenKey, HW_KEYS, PERK_KEYS, type HwKey, 
 import {
   type EffectKey, type KModule, type MilestoneId, EFFECT_KEYS, MARKET, MILESTONES, MILESTONE_BY_ID, MODULE_NAMES, RARITIES, RARITY_CHANCE, canFuse, cratePrice, levelMult, loadedModules, recompileCost,
   marketShare, moduleBonus, moduleScore, moduleSlots, nextMilestone, reached, recycleValue, sliceCost,
+  flavorAvailable,
 } from "./core/market";
 import { TALENTS, TALENT_BY_ID } from "./core/talents";
 import {
@@ -40,7 +41,7 @@ import {
 } from "./core/fork";
 import { EVENT_BY_ID, EVENT_WINDOW, PAGER_WINDOW, RC_STARS_PCT } from "./core/events";
 
-const GAME_VERSION = "0.6.25";
+const GAME_VERSION = "0.6.26";
 initErrorLog(GAME_VERSION);
 
 /* ================= Boot ================= */
@@ -351,6 +352,7 @@ function buildLayout() {
           <div class="mk-bar"><div class="mk-fill" data-r="mkFill"></div><div class="mk-ticks" data-r="mkTicks"></div></div>
           <div class="small" data-r="mkSlice"></div>
           <div class="small mk-next" data-r="mkNext"></div>
+          <button class="btn small" data-r="mkEnd" hidden>${t("end.again")}</button>
         </div>
         <div class="mk-crates" data-r="mkCrates">
           <div class="mk-crates-row" data-r="mkCrateRow" hidden>
@@ -617,6 +619,7 @@ function bindLayout() {
   $("[data-r=mkOpen]").addEventListener("click", () => openCrateRoulette());
   $("[data-r=mkBuy]").addEventListener("click", () => cmd.run("modules buy", true));
   $("[data-r=mkOpenAll]").addEventListener("click", () => cmd.run("modules open all", true));
+  $("[data-r=mkEnd]").addEventListener("click", showChapterEnd);
   $<HTMLInputElement>("[data-r=mkAutoRec]").addEventListener("change", () => cmd.run("modules autorecycle", true));
   $("[data-a=settings]").addEventListener("click", () => openSettings());
   $<HTMLInputElement>("[data-r=botOn]").addEventListener("change", () => cmd.run("toggle release_bot", true));
@@ -1548,6 +1551,8 @@ function renderMarketTab() {
   const canBuy = s.packages >= price;
   if (buy.disabled === canBuy) { buy.disabled = !canBuy; toggleClass(buy, "off", !canBuy); }
   const sh = marketShare(s);
+  const endBtn = $("[data-r=mkEnd]");
+  if (endBtn.hidden === reached(s, "end")) endBtn.hidden = !reached(s, "end");
   setText($("[data-r=mkBig]"), `${sh.pct.toFixed(2)} %`);
   $("[data-r=mkFill]").style.width = `${sh.pct}%`;
   setText($("[data-r=mkSlice]"), sh.slice >= 10 ? t("mk.full100")
@@ -1668,7 +1673,8 @@ function renderDistroTab() {
     if (document.activeElement !== thr && thr.value !== String(c.threshold)) thr.value = String(c.threshold);
   }
   setText($("[data-r=dsSum]"), t("ds.sum", { p: fmtInt(s.packages), l: fmtInt(s.lifetimePackages), d: fmtInt(s.distros), g: `×${packagesGainsMult(s).toFixed(2)}` }));
-  const key = `${s.distroTalents.join(",")}|${s.packages}|${s.flavor}|${s.flavor2}|${s.flavorsDone.join(",")}|${selectedDistro}|${s.settings.lang}`;
+  const flavors = FLAVORS.filter(f => flavorAvailable(s, f.id)); // NixOS from 70 % (v0.6.26)
+  const key = `${s.distroTalents.join(",")}|${s.packages}|${s.flavor}|${s.flavor2}|${s.flavorsDone.join(",")}|${flavors.length}|${selectedDistro}|${s.settings.lang}`;
   if (key === distroTabKey) return;
   distroTabKey = key;
   const doneFl: Flavor[] = FLAVORS.filter(f => s.flavorsDone.includes(f.id));
@@ -1676,9 +1682,9 @@ function renderDistroTab() {
   mkTeaser.hidden = s.market.unlocked || doneFl.length < 2;
   const perm = $("[data-r=dsPerm]");
   perm.hidden = doneFl.length === 0;
-  perm.replaceChildren(h("div", { class: "ds-perm-h" }, t("ds.fl.summary", { n: doneFl.length, t: FLAVORS.length })),
+  perm.replaceChildren(h("div", { class: "ds-perm-h" }, t("ds.fl.summary", { n: doneFl.length, t: flavors.length })),
     ...doneFl.map(f => h("div", { class: "ds-perm-l" }, h("span", { class: "ds-perm-ok" }, "[✓] "), t("ds.fl.permline", { n: t(`fl.${f.id}`), b: t(`fl.${f.id}.perm`) }))));
-  $("[data-r=dsFlavors]").replaceChildren(...FLAVORS.map(f => {
+  $("[data-r=dsFlavors]").replaceChildren(...flavors.map(f => {
     const isDone = s.flavorsDone.includes(f.id), isCur = activeFlavors(s).includes(f.id);
     const badges: Node[] = [];
     if (isCur) badges.push(h("span", { class: "fl-badge cur" }, t("ds.fl.st.current")));
@@ -1772,6 +1778,34 @@ function renderDistroTree() {
 }
 
 /** Publishing a distro: pick the flavor of the next cycle, then confirm. */
+/**
+ * End of chapter 1 (Market 100 %, v0.6.26): a recap of the whole game, then the chapter 2 teaser.
+ * The game goes on afterwards (no New Game+); the Market tab keeps a button to see it again.
+ */
+function showChapterEnd() {
+  const s = engine.s;
+  const best = [...s.market.modules].sort((a, b) => moduleScore(b) - moduleScore(a))[0];
+  const rows: [string, string][] = [
+    [t("end.time"), fmtTime(s.stats.playTime)],
+    ...((s.offlineTotal?.away ?? 0) >= 60 ? [[t("end.offline"), fmtTime(s.offlineTotal.away)] as [string, string]] : []),
+    [t("end.stars"), fmt(s.stats.allStars)],
+    [t("end.forks"), fmtInt(s.forks)],
+    [t("end.distros"), fmtInt(s.distros)],
+    [t("end.packages"), fmtInt(s.lifetimePackages)],
+    [t("end.modules"), fmtInt(s.stats.modulesFound)],
+    ...(best ? [[t("end.best"), `${t(`mk.r.${RARITIES[best.rarity]}`)} · ${best.effects.map(x => effectText(x.k, x.v)).join(" · ")}`] as [string, string]] : []),
+  ];
+  const close = h("button", { class: "claim-btn" }, t("end.continue"));
+  close.addEventListener("click", closeModal);
+  openModal(
+    h("h2", {}, t("end.title")),
+    h("p", {}, t("end.text")),
+    h("table", { class: "end-recap small" }, ...rows.map(([k, v]) => h("tr", {}, h("td", { class: "muted" }, k), h("td", {}, v)))),
+    h("p", { class: "end-next" }, t("end.next")),
+    h("div", { class: "modal-actions" }, close),
+  );
+}
+
 /** "Rolling" or "Rolling + Stable" (Dual boot). */
 const flavorNames = (a: FlavorId, b?: FlavorId | null) => (b && b !== a ? `${t(`fl.${a}`)} + ${t(`fl.${b}`)}` : t(`fl.${a}`));
 
@@ -1782,14 +1816,15 @@ function confirmDistro() {
   cancel.addEventListener("click", closeModal);
   // Dual boot (Market 40 %, v0.6.23): pick two bases, then publish; before it, one click publishes
   const dual = reached(s, "dualboot");
+  const flavors = FLAVORS.filter(f => flavorAvailable(s, f.id));
   const picked: FlavorId[] = dual ? activeFlavors(s).slice(0, 2) : [];
   const go = h("button", { class: "claim-btn distro-go" }) as HTMLButtonElement;
   const syncDual = () => {
-    choices.forEach((b, i) => b.classList.toggle("on", picked.includes(FLAVORS[i].id)));
+    choices.forEach((b, i) => b.classList.toggle("on", picked.includes(flavors[i].id)));
     go.disabled = picked.length !== 2;
     setText(go, picked.length === 2 ? t("ds.dual.go", { f: flavorNames(picked[0], picked[1]) }) : t("ds.dual.pick2"));
   };
-  const choices = FLAVORS.map(f => {
+  const choices = flavors.map(f => {
     const b = h("button", { class: "flavor-choice" },
       h("strong", {}, `${t(`fl.${f.id}`)} `), h("span", { class: "ft-tag" }, `[${f.tag}]`),
       h("div", { class: "small" }, t(`fl.${f.id}.desc`)),
@@ -2461,6 +2496,11 @@ function loop() {
       if (bestDecade !== Number.NEGATIVE_INFINITY) term.println(["[ REC ]", "c-amber"], " " + t("log.record", { r: fmt(Math.pow(10, decade)) }));
       bestDecade = decade;
     }
+  }
+  // End of chapter 1 (Market 100 %, v0.6.26): once, as soon as no other window is open (also after an absence)
+  if (!engine.s.seen.includes("ch1:end") && reached(engine.s, "end") && $("[data-r=modal]").hidden) {
+    engine.s.seen.push("ch1:end");
+    showChapterEnd();
   }
   saveTimer += 0.1;
   if (saveTimer >= 15) { saveTimer = 0; engine.save(); }
