@@ -41,7 +41,7 @@ import {
 } from "./core/fork";
 import { EVENT_BY_ID, EVENT_WINDOW, PAGER_WINDOW, RC_STARS_PCT } from "./core/events";
 
-const GAME_VERSION = "0.6.29";
+const GAME_VERSION = "0.6.30";
 initErrorLog(GAME_VERSION);
 
 /* ================= Boot ================= */

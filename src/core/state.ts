@@ -172,7 +172,7 @@ export const newOfflineRecord = (): OfflineRecord => ({
 export const FORK_BOT_DEFAULT = 50;
 export const CRON_DEFAULT = 30;
 
-export const SAVE_VERSION = 20;
+export const SAVE_VERSION = 21;
 export const SAVE_KEY = "overcompile-save";
 
 function browserLang(): Lang {
@@ -321,6 +321,18 @@ export function deserialize(json: string): GameState {
 }
 
 /** Upgrades older saves to the current format. */
+/** Installs giving the same market share on a gauge with `toRatio` as `installs` on one with `fromRatio`
+ * (10 slices, the first one 100 installs). Beyond 100 %, the extra installs are kept as they are. */
+export function rescaleInstalls(installs: number, fromRatio: number, toRatio: number): number {
+  let left = installs, out = 0;
+  for (let i = 0; i < 10; i++) {
+    const a = 100 * Math.pow(fromRatio, i), b = 100 * Math.pow(toRatio, i);
+    if (left < a) return out + (left / a) * b;
+    left -= a; out += b;
+  }
+  return out + left;
+}
+
 function migrate(s: GameState, from: number) {
   if (from < 2) {
     // v0.1 → v0.2: the four autobuyers become the Auto-Scaling branch, same cost each
@@ -395,6 +407,12 @@ function migrate(s: GameState, from: number) {
     // v0.5.16 → v0.6.0: Market (chapter 1). Empty; it opens on its own if the four flavors are done
     s.market = newMarket();
     s.stats.modulesFound = 0;
+  }
+  if (from < 21) {
+    // v0.6.29 → v0.6.30: the gauge's slice ratio goes 1.3 → 1.35. Keep every player's market share (and the milestones
+    // it reached): convert the installs to the same share on the new gauge. Saves from before v0.6.29 (ratio 1.55) are
+    // v20 too and cannot be told apart; they keep the share they got with 1.3, so nobody goes down.
+    if (s.market) s.market.installs = rescaleInstalls(s.market.installs, 1.3, 1.35);
   }
   if (from < 20) {
     // v0.6.22 → v0.6.23: Dual boot (second base); one base until the next distro
