@@ -23,8 +23,9 @@ export const MARKET = {
   // v0.6.29 ("too long, boring"): 1.55 → 1.3, the start unchanged (5 % ~3 h 50, 20 % ~10 h 20), 50 % +25–27 h
   // (+31–35 h), 100 % +53–72 h (+121–134 h on v0.6.28). 1.45 only saved ~10 % (most of the time is spent before
   // 50 %, where installs come slowly); 1.25 ended at +49–55 h.
+  // v0.6.30 (Arthur: "a bit too easy"): 1.35, 50 % +27–35 h, 100 % +70–82 h; saves v21 keep their share (migrate()).
   sliceBase: 100,      // installs for the first 10 % slice
-  sliceRatio: 1.3,     // each slice costs × this much more than the previous one (1.55 until v0.6.29)
+  sliceRatio: 1.35,    // each slice costs × this much more than the previous one (1.55 until v0.6.28, 1.3 in v0.6.29)
   inventory: 20,       // modules kept at most (the worst unloaded one is recycled when full)
   maxLevel: 10,        // fusion levels (5 until v0.6.29: modules capped out, nothing left to decide; packages per
                        // distro at the end of the chapter 63–97 → 79–97 in the sim, no snowball)
