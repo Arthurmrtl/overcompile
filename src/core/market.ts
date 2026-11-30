@@ -20,10 +20,14 @@ import type { GameState } from "./state";
 export const MARKET = {
   // Sim (260 h, v0.6.0): 5 % 3 h 24 after the Market opens, 50 % 49 h, 100 % 171 h (158 distros); a real player
   // with crontab and offline progress: ~2–3 weeks. 80 / ×1.45 ended in 58 h; 200 / ×1.3 took 8 h for the first 5 %.
+  // v0.6.29 ("too long, boring"): 1.55 → 1.3, the start unchanged (5 % ~3 h 50, 20 % ~10 h 20), 50 % +25–27 h
+  // (+31–35 h), 100 % +53–72 h (+121–134 h on v0.6.28). 1.45 only saved ~10 % (most of the time is spent before
+  // 50 %, where installs come slowly); 1.25 ended at +49–55 h.
   sliceBase: 100,      // installs for the first 10 % slice
-  sliceRatio: 1.55,    // each slice costs × this much more than the previous one
+  sliceRatio: 1.3,     // each slice costs × this much more than the previous one (1.55 until v0.6.29)
   inventory: 20,       // modules kept at most (the worst unloaded one is recycled when full)
-  maxLevel: 5,         // fusion levels
+  maxLevel: 10,        // fusion levels (5 until v0.6.29: modules capped out, nothing left to decide; packages per
+                       // distro at the end of the chapter 63–97 → 79–97 in the sim, no snowball)
   levelBonus: 0.15,    // +15 % on every effect per level above 1 (0.25 tripled packages per distro in the sim)
   pressBonus: 0.25,    // milestone 90 %: installs +25 %
 };

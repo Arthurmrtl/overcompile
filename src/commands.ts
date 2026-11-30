@@ -508,7 +508,7 @@ export function createCommands(c: GameCtx) {
       }
       if (sub === "fuse") {
         if (!reached(s, "fuse")) return void say(INFO, " " + t("mk.fuse.locked"));
-        return void say(en.fuseModules(num(a), num(b)) ? t("mk.fused") : t("mk.fuse.no"));
+        return void say(en.fuseModules(num(a), num(b)) ? t("mk.fused") : t("mk.fuse.no", { max: MARKET.maxLevel }));
       }
       if (sub === "open") {
         // Opening from the terminal: no roulette, the module is shown at once
